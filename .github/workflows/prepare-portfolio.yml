@@ -1,0 +1,44 @@
+name: Prepare portfolio branch
+on:
+  push:
+    branches: [portfolio-import]
+    paths: ['.github/workflows/prepare-portfolio.yml']
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify both archives and assemble the public site
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat zw-web.zip.00 > "$RUNNER_TEMP/web.zip"
+          cat zw-music.zip.0[0-8] > "$RUNNER_TEMP/music.zip"
+          cd "$RUNNER_TEMP"
+          echo '339a09c538e52c0acc0aaf86ca868ab190823a4d98a7f383cc54ef4b966892c2  web.zip' | sha256sum -c -
+          echo '4276f95d048514df16ad72b16ad8dc12383d63eb03faeaa72a847164aabd1bbf  music.zip' | sha256sum -c -
+          mkdir public
+          unzip -q web.zip -d public
+          unzip -q music.zip -d public
+          test -f public/.nojekyll
+          test -s public/index.html
+          test "$(find public -type f | wc -l)" = 104
+          test "$(find public/assets -name '*.m4a' | wc -l)" = 7
+          grep -q 'Synchronisms No. 12' public/recordings.html
+      - name: Create a new branch with only the verified static files
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_INDEX_FILE="$RUNNER_TEMP/portfolio.index"
+          export GIT_DIR="$GITHUB_WORKSPACE/.git"
+          export GIT_WORK_TREE="$RUNNER_TEMP/public"
+          cd "$GIT_WORK_TREE"
+          git read-tree --empty
+          git add -f -- .
+          test "$(git ls-files | wc -l)" = 104
+          tree=$(git write-tree)
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -m 'Publish Zhen Wang portfolio and listening guides')
+          git push origin "$commit:refs/heads/portfolio"
